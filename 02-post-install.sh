@@ -11,8 +11,8 @@
 #   16. Apps, tools, printing, VPNs + their services
 #   17. Virtualization (QEMU/KVM/libvirt, TPM, SMB)
 #   18. Flatpak apps
-#   19. Vendor / AUR apps (Brave Origin, RealVNC Viewer, Cine, Betterbird)
-#   20. Firewall (UFW: deny incoming, allow outgoing)
+#   19. Vendor / AUR apps (Brave Origin, Cine, Betterbird)
+#   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
 # =============================================================================
@@ -129,6 +129,8 @@ if yesno "Step 13: install KDE Plasma?" y; then
     kdeconnect          # phone integration (UFW ports opened in step 20)
     gwenview            # image viewer
     nextcloud-client    # Nextcloud desktop sync client
+    krdp                # RDP server: System Settings -> Remote Desktop (UFW 3389 opened in step 20)
+    openssl             # krdp generates its TLS certificate with it
   )
   sudo pacman -S --needed --noconfirm "${PLASMA_PKGS[@]}"
 
@@ -265,6 +267,10 @@ if yesno "Step 16: install apps, network tools, printing and VPNs?" y; then
     whois
     openbsd-netcat      # nc (also used by virt-manager for remote hosts)
 
+    # Remote support client (Remmina + its RDP/VNC plugins; libsecret saves
+    # passwords in KDE Wallet through its Secret Service)
+    remmina freerdp libvncserver libsecret
+
     # SMB / CIFS client side
     smbclient           # browse/test SMB shares from the CLI
     cifs-utils          # mount SMB shares (mount -t cifs)
@@ -397,7 +403,7 @@ if yesno "Step 18: install Flatpak apps?" y; then
     io.github.giantpinkrobots.flatsweep     # Flatpak leftover cleaner
     com.microsoft.Edge
     com.ticktick.TickTick
-    net.cozic.joplin_desktop
+    com.notesnook.Notesnook                 # notes (replaces Joplin)
     org.fkoehler.KTailctl                   # Tailscale GUI for KDE
     org.gnome.Calculator
     org.kde.kamoso                          # webcam app
@@ -411,9 +417,9 @@ if yesno "Step 18: install Flatpak apps?" y; then
 fi
 
 # =============================================================================
-# 19. Vendor / AUR apps (Brave Origin, RealVNC Viewer, Cine, Betterbird)
+# 19. Vendor / AUR apps (Brave Origin, Cine, Betterbird)
 # =============================================================================
-if yesno "Step 19: install Brave Origin, RealVNC Viewer, Cine and Betterbird?" y; then
+if yesno "Step 19: install Brave Origin, Cine and Betterbird?" y; then
   HAVE_PARU=false
   command -v paru >/dev/null && HAVE_PARU=true
 
@@ -427,26 +433,6 @@ if yesno "Step 19: install Brave Origin, RealVNC Viewer, Cine and Betterbird?" y
   else
     warn "Brave Origin install failed. If it says no AUR helper was found, run step 15 (paru) and retry:"
     warn "  curl -fsS https://dl.brave.com/install.sh | FLAVOR=origin sh"
-  fi
-
-  # RealVNC Viewer from the AUR. The AUR package often lags RealVNC's
-  # releases by a few weeks; it updates through paru once the maintainer
-  # bumps it.
-  info "Installing RealVNC Viewer (AUR: realvnc-vnc-viewer)"
-  if pacman -Qq realvnc-vnc-viewer &>/dev/null; then
-    ok "RealVNC Viewer already installed"
-  elif [[ $HAVE_PARU == true ]]; then
-    if paru -S --needed --noconfirm --skipreview realvnc-vnc-viewer; then
-      ok "RealVNC Viewer installed"
-    else
-      warn "RealVNC Viewer build failed (often because the AUR version's download"
-      warn "was pulled upstream). Check the AUR comments, or build it yourself:"
-      warn "  paru -G realvnc-vnc-viewer && cd realvnc-vnc-viewer"
-      warn "  # bump pkgver in PKGBUILD to the current release, then:"
-      warn "  updpkgsums && makepkg -si"
-    fi
-  else
-    warn "paru not installed (step 15 skipped); skipping RealVNC Viewer."
   fi
 
   # Cine video player from the AUR. Lives here rather than in step 13
@@ -521,6 +507,12 @@ if yesno "Step 20: enable UFW firewall (deny incoming, allow outgoing)?" y; then
     ok "Allowed KDE Connect (1714-1764 TCP/UDP)"
   fi
 
+  # KRdp (Plasma's built-in RDP server)
+  if pacman -Qq krdp &>/dev/null; then
+    sudo ufw allow 3389/tcp comment 'KRdp (Remote Desktop)'
+    ok "Allowed KRdp (3389/tcp)"
+  fi
+
   sudo ufw --force enable
   sudo systemctl enable --now ufw.service
   sudo ufw status verbose
@@ -552,6 +544,13 @@ Next steps (after reboot):
                  sudo tailscale set --operator=$USER   (lets KTailctl work without root)
   * Mullvad:     mullvad account login <account-number>   (or use the GUI)
   * Syncthing:   http://127.0.0.1:8384
+  * Nextcloud:   open "Nextcloud" once to add your server (it autostarts after that)
+  * Remote:      System Settings -> Remote Desktop: add a user + password, turn
+                 on "Enable RDP server" and "Autostart". Connect from any RDP
+                 client (Remmina is installed) to <host>:3389. KRdp shares the
+                 logged-in Plasma session, so someone has to be logged in.
+  * KDE Connect: pair your phone from System Settings -> KDE Connect
+                 (UFW already allows 1714-1764 TCP/UDP).
   * Printers:    System Settings -> Printers
   * VMs:         open Virtual Machine Manager. For Windows 11, choose
                  "Customize before install", set firmware to a *secboot*
