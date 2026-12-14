@@ -11,7 +11,7 @@
 #   16. Apps, tools, printing, VPNs + their services
 #   17. Virtualization (QEMU/KVM/libvirt, TPM, SMB)
 #   18. Flatpak apps
-#   19. Vendor / AUR apps (Brave Origin, Cine, Betterbird)
+#   19. Vendor / AUR apps (Brave Origin, Cine, Betterbird, Claude Desktop + Claude Code)
 #   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
@@ -417,9 +417,9 @@ if yesno "Step 18: install Flatpak apps?" y; then
 fi
 
 # =============================================================================
-# 19. Vendor / AUR apps (Brave Origin, Cine, Betterbird)
+# 19. Vendor / AUR apps (Brave Origin, Cine, Betterbird, Claude Desktop + Claude Code)
 # =============================================================================
-if yesno "Step 19: install Brave Origin, Cine and Betterbird?" y; then
+if yesno "Step 19: install Brave Origin, Cine, Betterbird, Claude Desktop and Claude Code?" y; then
   HAVE_PARU=false
   command -v paru >/dev/null && HAVE_PARU=true
 
@@ -462,6 +462,49 @@ if yesno "Step 19: install Brave Origin, Cine and Betterbird?" y; then
     fi
   else
     warn "paru not installed (step 15 skipped); skipping Betterbird."
+  fi
+
+  # Claude Desktop from the AUR. Anthropic only ships it for Debian-based
+  # distros; the AUR 'claude-desktop' package repackages the official build
+  # and links the Debian paths Cowork expects (virtiofsd, OVMF) to Arch's.
+  info "Installing Claude Desktop (AUR: claude-desktop)"
+  if pacman -Qq claude-desktop &>/dev/null; then
+    ok "Claude Desktop already installed"
+  elif [[ $HAVE_PARU == true ]]; then
+    if paru -S --needed --noconfirm --skipreview claude-desktop; then
+      ok "Claude Desktop installed (updates come through paru)"
+    else
+      warn "Claude Desktop install failed; retry later with: paru -S claude-desktop"
+    fi
+  else
+    warn "paru not installed (step 15 skipped); skipping Claude Desktop."
+  fi
+  if pacman -Qq claude-desktop &>/dev/null; then
+    # Cowork runs its VM with QEMU/KVM and needs /dev/vhost-vsock (kvm group)
+    sudo pacman -S --needed --noconfirm qemu-desktop edk2-ovmf virtiofsd
+    echo vhost_vsock | sudo tee /etc/modules-load.d/vhost_vsock.conf >/dev/null
+    sudo modprobe vhost_vsock 2>/dev/null || true
+    sudo usermod -aG kvm "$USER"
+    # Two keyrings fight over the sign-in; KDE Wallet should be the only one
+    pacman -Qq gnome-keyring &>/dev/null \
+      && warn "gnome-keyring is installed alongside KDE Wallet; remove it (sudo pacman -Rns gnome-keyring) or Claude may not keep you signed in."
+  fi
+
+  # Claude Code (CLI) via Anthropic's native installer: per-user, lands in
+  # ~/.local/bin and keeps itself updated in the background.
+  info "Installing Claude Code (CLI, official installer)"
+  if command -v claude >/dev/null || [[ -x $HOME/.local/bin/claude ]]; then
+    ok "Claude Code already installed"
+  elif curl -fsSL https://claude.ai/install.sh | bash; then
+    ok "Claude Code installed to ~/.local/bin/claude"
+  else
+    warn "Claude Code install failed; retry later with: curl -fsSL https://claude.ai/install.sh | bash"
+  fi
+  # Arch's default bash profile doesn't put ~/.local/bin on PATH
+  if [[ -x $HOME/.local/bin/claude ]] && ! grep -qs '\.local/bin' "$HOME/.bashrc"; then
+    # shellcheck disable=SC2016
+    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
+    ok "Added ~/.local/bin to PATH in ~/.bashrc"
   fi
 fi
 
@@ -551,6 +594,9 @@ Next steps (after reboot):
                  logged-in Plasma session, so someone has to be logged in.
   * KDE Connect: pair your phone from System Settings -> KDE Connect
                  (UFW already allows 1714-1764 TCP/UDP).
+  * Claude:      launch "Claude" from the menu and sign in (kept in KDE Wallet).
+                 Cowork needs the kvm group, so log out/in (or reboot) first.
+  * Claude Code: open a new terminal and run 'claude' to sign in.
   * Printers:    System Settings -> Printers
   * VMs:         open Virtual Machine Manager. For Windows 11, choose
                  "Customize before install", set firmware to a *secboot*

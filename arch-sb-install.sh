@@ -12,7 +12,7 @@
 #    * KDE Plasma, NetworkManager, PipeWire, Bluetooth, power-profiles-daemon
 #    * Optional: NVIDIA (nvidia-open, PRIME offload for Intel+NVIDIA laptops)
 #    * Optional: KVM/QEMU/libvirt + OVMF Secure Boot + swtpm for Windows 11 VMs
-#    * UFW firewall: deny incoming, allow outgoing (libvirt NAT allowed)
+#    * UFW firewall: deny incoming, allow outgoing (libvirt NAT, KDE Connect, KRdp allowed)
 #
 #  Run from the official Arch ISO booted in UEFI mode:
 #      bash arch-sb-install.sh
@@ -206,7 +206,8 @@ fi
 if [[ $INSTALL_KDE == yes ]]; then
   PKGS+=(plasma-meta sddm konsole kwrite dolphin dolphin-plugins kate ark spectacle gwenview okular
          firefox pipewire pipewire-pulse pipewire-jack wireplumber mesa
-         noto-fonts noto-fonts-emoji kde-gtk-config xdg-desktop-portal-kde)
+         noto-fonts noto-fonts-emoji kde-gtk-config xdg-desktop-portal-kde
+         kdeconnect krdp)   # phone integration + RDP server (UFW ports opened on first boot)
   [[ -n $VULKAN ]] && PKGS+=("$VULKAN")
 fi
 
@@ -350,6 +351,11 @@ if [ "$INSTALL_VIRT" = yes ]; then
   ufw allow in on virbr0 comment 'libvirt guests -> host (DHCP/DNS)'
   ufw route allow in on virbr0 comment 'libvirt guests -> out'
   ufw route allow out on virbr0 comment 'replies -> libvirt guests'
+fi
+if [ "$INSTALL_KDE" = yes ]; then
+  ufw allow 1714:1764/tcp comment 'KDE Connect'
+  ufw allow 1714:1764/udp comment 'KDE Connect'
+  ufw allow 3389/tcp comment 'KRdp (Remote Desktop)'
 fi
 ufw --force enable
 systemctl disable firstboot-ufw.service
