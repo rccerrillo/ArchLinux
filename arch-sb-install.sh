@@ -10,7 +10,8 @@
 #    * snapper + snap-pac (pre/post pacman snapshots + timeline), no GRUB needed
 #    * zram for everyday swap + btrfs swapfile for hibernation
 #    * KDE Plasma, NetworkManager, PipeWire, Bluetooth, power-profiles-daemon
-#    * Optional: NVIDIA (nvidia-open, PRIME offload for Intel+NVIDIA laptops)
+#    * Optional: NVIDIA (nvidia-open, PRIME offload for Intel+NVIDIA laptops);
+#      declining it on an NVIDIA laptop sets nouveau.runpm=0 (avoids shutdown hang)
 #    * Optional: KVM/QEMU/libvirt + OVMF Secure Boot + swtpm for Windows 11 VMs
 #    * UFW firewall: deny incoming, allow outgoing (libvirt NAT, KDE Connect, KRdp allowed)
 #
@@ -106,6 +107,10 @@ ask_yn() {   # ask_yn VARNAME "Question" default(y|n)  — only asks when VAR=as
 }
 
 NV_GPU=$(lspci -d 10de::03xx 2>/dev/null || true)
+# Laptop? (DMI chassis type or a battery) - matters if NVIDIA is declined below
+IS_LAPTOP=no
+case $(cat /sys/class/dmi/id/chassis_type 2>/dev/null) in 8|9|10|11|14|30|31|32) IS_LAPTOP=yes ;; esac
+compgen -G '/sys/class/power_supply/BAT*' >/dev/null && IS_LAPTOP=yes
 if [[ -n $NV_GPU ]]; then
   echo; echo "NVIDIA GPU detected:"; echo "$NV_GPU"
   echo "(nvidia-open supports Turing and newer: GTX 16xx, RTX 20xx+, MX450/550+."
@@ -245,6 +250,13 @@ EOF
 CMDLINE="rd.luks.name=$LUKS_UUID=root rd.luks.options=tpm2-device=auto,discard root=/dev/mapper/root rootfstype=btrfs rootflags=subvol=@ rw resume=/dev/mapper/root resume_offset=$RESUME_OFFSET zswap.enabled=0 quiet loglevel=3"
 if [[ $INSTALL_VIRT == yes ]]; then
   if [[ $UCODE == intel-ucode ]]; then CMDLINE+=" intel_iommu=on iommu=pt"; else CMDLINE+=" iommu=pt"; fi
+fi
+# Laptop with an NVIDIA dGPU but no NVIDIA driver: nouveau takes the card and
+# can't wake it from runtime power-off, which hangs shutdown for minutes. Keep
+# it powered instead (costs some battery; install the driver to avoid that).
+NOUVEAU_NORUNPM=no
+if [[ -n $NV_GPU && $INSTALL_NVIDIA != yes && $IS_LAPTOP == yes ]]; then
+  CMDLINE+=" nouveau.runpm=0"; NOUVEAU_NORUNPM=yes
 fi
 echo "$CMDLINE" > "$MNT/etc/kernel/cmdline"
 
@@ -541,6 +553,10 @@ else
 EOF
 fi
 echo "  Rollback later with:  snapper -c root list  then  sudo snap-rollback <N>"
+if [[ $NOUVEAU_NORUNPM == yes ]]; then
+  echo "  NVIDIA: driver skipped, so nouveau.runpm=0 is set (dGPU stays powered to"
+  echo "          avoid a shutdown hang). For better battery, install nvidia-open later."
+fi
 if [[ $INSTALL_NVIDIA == yes ]]; then
   echo "  NVIDIA: apps run on the Intel iGPU by default; use 'prime-run <app>' or"
   echo "          right-click > 'Run using dedicated graphics card' in KDE. Check: nvidia-smi"

@@ -7,6 +7,8 @@
 # Covers guide steps 13-18:
 #   13. KDE Plasma desktop + services
 #   14. Snapper, snap-pac, btrfs-assistant, bootable snapshots
+#  14b. NVIDIA driver (nvidia-open, PRIME offload, dGPU powers off when idle);
+#       on a laptop where it's declined, nouveau.runpm=0 avoids a shutdown hang
 #   15. paru (AUR helper)
 #   16. Apps, tools, printing, VPNs + their services
 #   17. Virtualization (QEMU/KVM/libvirt, TPM, SMB)
@@ -207,6 +209,77 @@ if yesno "Step 14: set up Snapper and bootable snapshots?" y; then
   fi
   systemctl is-active --quiet grub-btrfsd.service \
     || warn "grub-btrfsd is not running; new snapshots won't be added to GRUB automatically."
+fi
+
+# =============================================================================
+# 14b. NVIDIA driver (laptops and desktops with an NVIDIA GPU)
+# =============================================================================
+# Without it, nouveau drives the card. On laptops nouveau can't reliably wake a
+# powered-off Turing dGPU, so shutdown hangs for minutes (kwin_wayland/user@
+# stop jobs). nvidia-open powers the card down (RTD3) and wakes it cleanly.
+NV_GPU=$(lspci -d 10de::03xx 2>/dev/null || true)
+IS_LAPTOP=0
+case $(cat /sys/class/dmi/id/chassis_type 2>/dev/null) in 8|9|10|11|14|30|31|32) IS_LAPTOP=1 ;; esac
+compgen -G '/sys/class/power_supply/BAT*' >/dev/null && IS_LAPTOP=1
+if [[ -n $NV_GPU ]]; then
+  echo; info "NVIDIA GPU detected:"; echo "$NV_GPU"
+  echo "  (nvidia-open supports Turing and newer: GTX 16xx, RTX 20xx+, T-series, MX450+."
+  echo "   Pascal/Maxwell need nvidia-580xx-dkms from the AUR instead.)"
+  ((IS_LAPTOP)) || echo "  (Desktop: skip this if the card will be passed through to a VM.)"
+  if yesno "Step 14b: install the NVIDIA driver (PRIME offload, dGPU powers off when idle)?" \
+           "$( ((IS_LAPTOP)) && echo y || echo n)"; then
+    # Prebuilt modules for the stock kernels, DKMS for anything else
+    NV_PKGS=(nvidia-utils nvidia-settings nvidia-prime switcheroo-control egl-wayland)
+    NEED_DKMS=0
+    for k in $(cat /usr/lib/modules/*/pkgbase 2>/dev/null | sort -u); do   # installed kernel packages
+      case $k in
+        linux)     NV_PKGS+=(nvidia-open) ;;
+        linux-lts) NV_PKGS+=(nvidia-open-lts) ;;
+        *)         NEED_DKMS=1; NV_PKGS+=("$k-headers") ;;
+      esac
+    done
+    ((NEED_DKMS)) && NV_PKGS+=(nvidia-open-dkms)
+    sudo pacman -S --needed --noconfirm "${NV_PKGS[@]}"
+
+    sudo tee /etc/modprobe.d/nvidia.conf >/dev/null <<'EOF'
+# Written by 02-post-install.sh (step 14b)
+# Keep VRAM contents across suspend/hibernate (needed for nvidia-suspend/hibernate services)
+options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp
+# Runtime D3 power management: dGPU powers off when idle (Turing needs 0x02)
+options nvidia NVreg_DynamicPowerManagement=0x02
+options nvidia_drm modeset=1 fbdev=1
+EOF
+    printf 'blacklist nouveau\noptions nouveau modeset=0\n' \
+      | sudo tee /etc/modprobe.d/blacklist-nouveau.conf >/dev/null
+
+    # Drop the 'kms' hook so nouveau can't load in early boot, then rebuild
+    if grep -qE '^HOOKS=.*\bkms\b' /etc/mkinitcpio.conf; then
+      sudo sed -i -E '/^HOOKS=/ s/ kms( |\))/\1/' /etc/mkinitcpio.conf
+      ok "Removed the kms hook from mkinitcpio.conf"
+    fi
+    sudo mkinitcpio -P
+    sudo lsinitcpio /boot/initramfs-linux.img | grep 'crypto_keyfile.bin' >/dev/null \
+      || die "Keyfile missing from initramfs after rebuild. Check FILES= in mkinitcpio.conf."
+    ok "initramfs rebuilt; keyfile still embedded"
+
+    # Undo the no-driver fallback if an earlier run set it
+    if grep -q 'nouveau.runpm=0' /etc/default/grub; then
+      sudo sed -i -E 's/ ?nouveau\.runpm=0//; s/^(GRUB_CMDLINE_LINUX_DEFAULT=") /\1/' /etc/default/grub
+      sudo grub-mkconfig -o /boot/grub/grub.cfg
+    fi
+
+    sudo systemctl enable nvidia-suspend.service nvidia-hibernate.service \
+                          nvidia-resume.service switcheroo-control.service
+    ok "NVIDIA driver installed (active after reboot)"
+  elif ((IS_LAPTOP)); then
+    # Declined on a laptop: keep nouveau but stop it powering the dGPU off
+    if ! grep -q 'nouveau.runpm=0' /etc/default/grub; then
+      sudo sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=")/\1nouveau.runpm=0 /' /etc/default/grub
+      sudo grub-mkconfig -o /boot/grub/grub.cfg
+    fi
+    warn "NVIDIA driver skipped: set nouveau.runpm=0 so shutdown can't hang."
+    warn "The dGPU stays powered (more battery use); rerun step 14b to install the driver."
+  fi
 fi
 
 # =============================================================================
@@ -594,6 +667,9 @@ Next steps (after reboot):
                  logged-in Plasma session, so someone has to be logged in.
   * KDE Connect: pair your phone from System Settings -> KDE Connect
                  (UFW already allows 1714-1764 TCP/UDP).
+  * NVIDIA:      (step 14b) apps run on the Intel iGPU by default; use
+                 prime-run <app> or right-click -> "Run using Dedicated Graphics
+                 Card". Check: nvidia-smi ; cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status
   * Claude:      launch "Claude" from the menu and sign in (kept in KDE Wallet).
                  Cowork needs the kvm group, so log out/in (or reboot) first.
   * Claude Code: open a new terminal and run 'claude' to sign in.
