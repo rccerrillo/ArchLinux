@@ -252,6 +252,15 @@ EOF
     printf 'blacklist nouveau\noptions nouveau modeset=0\n' \
       | sudo tee /etc/modprobe.d/blacklist-nouveau.conf >/dev/null
 
+    # Dell Precision 5540 / XPS 15 7590 (same board): the dGPU doesn't come back
+    # from D3cold ("not ready 65535ms after resume; giving up"), hanging shutdown
+    # and resume under any driver. Keep it out of D3cold; it still idles in D3hot.
+    if grep -qiE 'Precision 5540|XPS 15 7590' /sys/class/dmi/id/product_name 2>/dev/null; then
+      echo 'ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030[02]00", ATTR{d3cold_allowed}="0"' \
+        | sudo tee /etc/udev/rules.d/81-nvidia-no-d3cold.rules >/dev/null
+      ok "$(cat /sys/class/dmi/id/product_name): dGPU kept out of D3cold (avoids shutdown/resume hang)"
+    fi
+
     # Drop the 'kms' hook so nouveau can't load in early boot, then rebuild
     if grep -qE '^HOOKS=.*\bkms\b' /etc/mkinitcpio.conf; then
       sudo sed -i -E '/^HOOKS=/ s/ kms( |\))/\1/' /etc/mkinitcpio.conf

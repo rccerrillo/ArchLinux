@@ -276,6 +276,14 @@ options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/v
 options nvidia NVreg_DynamicPowerManagement=0x02
 options nvidia_drm modeset=1 fbdev=1
 EOF
+  # Dell Precision 5540 / XPS 15 7590 (same board): the dGPU doesn't come back
+  # from D3cold ("not ready 65535ms after resume; giving up"), hanging shutdown
+  # and resume under any driver. Keep it out of D3cold; it still idles in D3hot.
+  if grep -qiE 'Precision 5540|XPS 15 7590' /sys/class/dmi/id/product_name 2>/dev/null; then
+    mkdir -p "$MNT/etc/udev/rules.d"
+    echo 'ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030[02]00", ATTR{d3cold_allowed}="0"' \
+      > "$MNT/etc/udev/rules.d/81-nvidia-no-d3cold.rules"
+  fi
 fi
 
 write_preset() {   # write_preset <pkgbase> <uki-name>
