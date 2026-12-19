@@ -294,7 +294,7 @@ sudo pacman -S --needed \
   plasma-login-manager \
   plasma-nm networkmanager \
   bluedevil bluez bluez-utils \
-  powerdevil power-profiles-daemon \
+  powerdevil power-profiles-daemon upower kinfocenter \
   plasma-pa pipewire pipewire-pulse wireplumber \
   kscreen \
   xdg-desktop-portal-kde \
@@ -418,6 +418,17 @@ paru -S <package>  # install a specific package
 
 - paru shows each PKGBUILD before building. Read it: AUR packages are user-submitted and unvetted.
 - Optional settings live in `/etc/paru.conf`, for example uncomment `BottomUp` to list the best search match last, nearest the prompt.
+
+## 16. Optional: Windows 11 look
+
+`win11-theme.sh` installs the Win11OS-dark global theme, matching icons and Kvantum, and optionally a Windows 11-style Start menu (Menu 11 Next Level) in place of the stock launcher. Run it as your **normal user**, ideally from a terminal inside Plasma. `02-post-install.sh` offers it as step 19b.
+
+```bash
+git clone https://github.com/rccerrillo/ArchLinux.git ~/ArchLinux
+bash ~/ArchLinux/win11-theme.sh
+```
+
+Log out and back in afterwards so every app picks it up. To undo it, run `plasma-apply-lookandfeel -a org.kde.breezedark.desktop` and log out and back in. To change the Start menu back, right-click it and choose **Show Alternatives**.
 
 ## Troubleshooting notes
 

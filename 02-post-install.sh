@@ -14,6 +14,8 @@
 #   17. Virtualization (QEMU/KVM/libvirt, TPM, SMB)
 #   18. Flatpak apps
 #   19. Vendor / AUR apps (Brave Origin, Cine, Betterbird, Claude Desktop + Claude Code)
+#  19b. Windows 11 look: Win11OS-dark theme, icons, Kvantum, optional Start menu
+#       (runs win11-theme.sh from this repo)
 #   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
@@ -117,7 +119,8 @@ if yesno "Step 13: install KDE Plasma?" y; then
     plasma-login-manager
     plasma-nm networkmanager
     bluedevil bluez bluez-utils
-    powerdevil power-profiles-daemon
+    powerdevil power-profiles-daemon upower
+    kinfocenter         # Info Center (the battery applet's Energy Information page)
     plasma-pa pipewire pipewire-pulse wireplumber
     kscreen
     xdg-desktop-portal-kde
@@ -606,6 +609,19 @@ else
 fi
 
 # =============================================================================
+# 19b. Windows 11 look (after the clone above: it uses win11-theme.sh)
+# =============================================================================
+if command -v plasma-apply-lookandfeel >/dev/null \
+   && yesno "Step 19b: install the Windows 11 look (Win11OS-dark theme, icons, Kvantum Manager)?" y; then
+  if bash "$REPO_DIR/win11-theme.sh"; then
+    ok "Windows 11 look installed"
+  else
+    warn "Theme install didn't finish; Plasma keeps its current look."
+    warn "Retry later with: bash $REPO_DIR/win11-theme.sh"
+  fi
+fi
+
+# =============================================================================
 # 20. Firewall (UFW)
 # =============================================================================
 if yesno "Step 20: enable UFW firewall (deny incoming, allow outgoing)?" y; then
@@ -682,6 +698,9 @@ Next steps (after reboot):
   * Claude:      launch "Claude" from the menu and sign in (kept in KDE Wallet).
                  Cowork needs the kvm group, so log out/in (or reboot) first.
   * Claude Code: open a new terminal and run 'claude' to sign in.
+  * Theme:       (step 19b) applied at your first Plasma login; the panel may
+                 restart once. Log out/in again so every app picks it up.
+                 Undo: plasma-apply-lookandfeel -a org.kde.breezedark.desktop
   * Printers:    System Settings -> Printers
   * VMs:         open Virtual Machine Manager. For Windows 11, choose
                  "Customize before install", set firmware to a *secboot*
