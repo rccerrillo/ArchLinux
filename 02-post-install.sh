@@ -203,6 +203,8 @@ if yesno "Step 13: install KDE Plasma?" y; then
     spectacle
     kdeconnect          # phone integration (UFW ports opened in step 20)
     gwenview            # image viewer
+    partitionmanager    # KDE Partition Manager
+    isoimagewriter      # KDE ISO Image Writer (bootable USB sticks)
     nextcloud-client    # Nextcloud desktop sync client
     krdp                # RDP server: System Settings -> Remote Desktop (UFW 3389 opened in step 20)
     openssl             # krdp generates its TLS certificate with it
