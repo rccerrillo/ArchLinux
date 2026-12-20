@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 # 02-post-install.sh
-# Post-install for the LUKS2 + Btrfs + GRUB Arch build.
+# Post-install for the LUKS2 + Btrfs Arch builds (01-arch-install.sh or arch-sb-install.sh).
 #
 # Run as your NORMAL USER (with sudo) after first boot and network connect.
 # Covers guide steps 13-18:
@@ -21,6 +21,12 @@
 #   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
+#
+# Works after EITHER installer; the boot setup is detected at start:
+#   grub   = 01-arch-install.sh (GRUB, keyfile in initramfs, grub-btrfs menu)
+#   sdboot = arch-sb-install.sh (systemd-boot, signed UKIs, TPM2 unlock)
+# On sdboot, the GRUB/keyfile parts are skipped, kernel options go in
+# /etc/kernel/cmdline, and UKIs are rebuilt (and signed by sbctl's hook).
 # =============================================================================
 set -Eeuo pipefail
 
@@ -53,6 +59,63 @@ set_cfg() {
   fi
 }
 
+# ---------- boot setup detection ---------------------------------------------
+# grub: 01-arch-install.sh   sdboot: arch-sb-install.sh (systemd-boot + UKIs)
+if [[ -f /etc/arch-sb.conf ]] || { [[ ! -f /boot/grub/grub.cfg ]] && bootctl is-installed &>/dev/null; }; then
+  BOOT_MODE=sdboot
+elif [[ -f /boot/grub/grub.cfg ]]; then
+  BOOT_MODE=grub
+else
+  BOOT_MODE=unknown
+fi
+
+# File whose HOOKS= line mkinitcpio actually uses (a conf.d drop-in wins)
+HOOKS_FILE=/etc/mkinitcpio.conf
+for f in /etc/mkinitcpio.conf.d/*.conf; do
+  [[ -f $f ]] && grep -q '^HOOKS=' "$f" && HOOKS_FILE=$f
+done
+
+# rebuild_initramfs: rebuild images/UKIs; on grub, verify the keyfile survived
+rebuild_initramfs() {
+  sudo mkinitcpio -P
+  if [[ $BOOT_MODE == grub ]] && grep -q '^FILES=.*crypto_keyfile' /etc/mkinitcpio.conf; then
+    sudo lsinitcpio /boot/initramfs-linux.img | grep 'crypto_keyfile.bin' >/dev/null \
+      || die "Keyfile missing from initramfs after rebuild. Check FILES= in mkinitcpio.conf."
+    ok "initramfs rebuilt; keyfile still embedded"
+  elif [[ $BOOT_MODE == sdboot ]]; then
+    sudo sbctl verify >/dev/null 2>&1 || warn "sbctl verify reports unsigned files; run: sudo sbctl sign-all"
+    ok "UKIs rebuilt"
+  else
+    ok "initramfs rebuilt"
+  fi
+}
+
+# kernel_opt add|remove OPTION: edit the kernel command line for this boot setup
+kernel_opt() {
+  local action=$1 opt=$2
+  case $BOOT_MODE in
+    grub)
+      if [[ $action == add ]]; then
+        grep -q "$opt" /etc/default/grub && return 0
+        sudo sed -i -E "s/^(GRUB_CMDLINE_LINUX_DEFAULT=\")/\1$opt /" /etc/default/grub
+      else
+        grep -q "$opt" /etc/default/grub || return 0
+        sudo sed -i -E "s/ ?${opt//./\\.}//; s/^(GRUB_CMDLINE_LINUX_DEFAULT=\") /\1/" /etc/default/grub
+      fi
+      sudo grub-mkconfig -o /boot/grub/grub.cfg ;;
+    sdboot)
+      if [[ $action == add ]]; then
+        grep -q "$opt" /etc/kernel/cmdline && return 0
+        sudo sed -i "s/\$/ $opt/" /etc/kernel/cmdline
+      else
+        grep -q "$opt" /etc/kernel/cmdline || return 0
+        sudo sed -i -E "s/ ?${opt//./\\.}//" /etc/kernel/cmdline
+      fi
+      rebuild_initramfs ;;   # the cmdline is embedded in each UKI
+    *) warn "Unknown boot setup; add/remove '$opt' on the kernel command line by hand." ;;
+  esac
+}
+
 # =============================================================================
 # Pre-flight
 # =============================================================================
@@ -64,6 +127,11 @@ while true; do sudo -n true; sleep 50; kill -0 "$$" 2>/dev/null || exit; done 2>
 ping -c 1 -W 3 archlinux.org >/dev/null 2>&1 \
   || die "No network. Connect first: nmcli device wifi connect \"SSID\" --ask"
 ok "Network up, sudo OK"
+case $BOOT_MODE in
+  grub)   ok "Boot setup: GRUB (01-arch-install.sh)" ;;
+  sdboot) ok "Boot setup: systemd-boot + UKIs (arch-sb-install.sh); GRUB steps will be skipped" ;;
+  *)      warn "Boot setup not recognized; GRUB-specific steps will be skipped" ;;
+esac
 
 # =============================================================================
 # pacman.conf: color output + 10 parallel downloads
@@ -153,11 +221,15 @@ fi
 # =============================================================================
 if yesno "Step 14: set up Snapper and bootable snapshots?" y; then
   info "Installing Snapper"
+  SNAP_PKGS=(snapper snap-pac btrfs-assistant)
   # grub-btrfs builds the "Arch Linux snapshots" GRUB submenu;
   # inotify-tools lets grub-btrfsd watch /.snapshots for new snapshots.
-  sudo pacman -S --needed --noconfirm snapper snap-pac btrfs-assistant grub-btrfs inotify-tools
+  [[ $BOOT_MODE == grub ]] && SNAP_PKGS+=(grub-btrfs inotify-tools)
+  sudo pacman -S --needed --noconfirm "${SNAP_PKGS[@]}"
 
+  SNAP_PRECONFIGURED=0
   if [[ -f /etc/snapper/configs/root ]]; then
+    SNAP_PRECONFIGURED=1
     ok "Snapper root config already exists; skipping create-config"
   else
     info "Creating root config on the existing @snapshots subvolume"
@@ -175,45 +247,56 @@ if yesno "Step 14: set up Snapper and bootable snapshots?" y; then
     ok "/.snapshots is mounted from @snapshots"
   fi
 
-  info "Setting retention limits"
-  CFG=/etc/snapper/configs/root
-  set_cfg "$CFG" ALLOW_GROUPS          "wheel"
-  set_cfg "$CFG" TIMELINE_LIMIT_HOURLY  "5"
-  set_cfg "$CFG" TIMELINE_LIMIT_DAILY   "7"
-  set_cfg "$CFG" TIMELINE_LIMIT_WEEKLY  "0"
-  set_cfg "$CFG" TIMELINE_LIMIT_MONTHLY "0"
-  set_cfg "$CFG" TIMELINE_LIMIT_YEARLY  "0"
-  set_cfg "$CFG" NUMBER_LIMIT           "10"
-  sudo chown :wheel /.snapshots
-
-  info "Adding grub-btrfs-overlayfs hook (read-write snapshot boot)"
-  if grep -q '^HOOKS=.*grub-btrfs-overlayfs' /etc/mkinitcpio.conf; then
-    ok "Hook already present"
+  # Keep the retention arch-sb-install.sh already chose (root + home configs)
+  if [[ $BOOT_MODE == sdboot && $SNAP_PRECONFIGURED == 1 ]]; then
+    ok "Keeping the installer's snapper retention settings"
   else
-    sudo sed -i 's/^\(HOOKS=(.*\))$/\1 grub-btrfs-overlayfs)/' /etc/mkinitcpio.conf
-    grep -q '^HOOKS=.*grub-btrfs-overlayfs' /etc/mkinitcpio.conf || die "Failed to add hook."
+    info "Setting retention limits"
+    CFG=/etc/snapper/configs/root
+    set_cfg "$CFG" ALLOW_GROUPS          "wheel"
+    set_cfg "$CFG" TIMELINE_LIMIT_HOURLY  "5"
+    set_cfg "$CFG" TIMELINE_LIMIT_DAILY   "7"
+    set_cfg "$CFG" TIMELINE_LIMIT_WEEKLY  "0"
+    set_cfg "$CFG" TIMELINE_LIMIT_MONTHLY "0"
+    set_cfg "$CFG" TIMELINE_LIMIT_YEARLY  "0"
+    set_cfg "$CFG" NUMBER_LIMIT           "10"
+    sudo chown :wheel /.snapshots
   fi
-  sudo mkinitcpio -P
-  sudo lsinitcpio /boot/initramfs-linux.img | grep 'crypto_keyfile.bin' >/dev/null \
-    || die "Keyfile missing from initramfs after rebuild. Check FILES= in mkinitcpio.conf."
-  ok "initramfs rebuilt; keyfile still embedded"
 
-  sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer grub-btrfsd.service
+  if [[ $BOOT_MODE == grub ]]; then
+    info "Adding grub-btrfs-overlayfs hook (read-write snapshot boot)"
+    if grep -q '^HOOKS=.*grub-btrfs-overlayfs' "$HOOKS_FILE"; then
+      ok "Hook already present"
+    else
+      sudo sed -i 's/^\(HOOKS=(.*\))$/\1 grub-btrfs-overlayfs)/' "$HOOKS_FILE"
+      grep -q '^HOOKS=.*grub-btrfs-overlayfs' "$HOOKS_FILE" || die "Failed to add hook."
+    fi
+    rebuild_initramfs
+    sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer grub-btrfsd.service
+  else
+    sudo systemctl enable --now snapper-timeline.timer snapper-cleanup.timer
+  fi
 
   info "Taking baseline snapshot"
   sudo snapper -c root create -d "baseline after post-install"
   sudo snapper -c root list
-  sudo grub-mkconfig -o /boot/grub/grub.cfg
 
-  # Confirm the snapshot submenu was generated and is wired into grub.cfg
-  if sudo test -s /boot/grub/grub-btrfs.cfg && sudo grep -q 'grub-btrfs.cfg' /boot/grub/grub.cfg; then
-    ok "Snapper configured; snapshot submenu is in the GRUB menu"
+  if [[ $BOOT_MODE == grub ]]; then
+    sudo grub-mkconfig -o /boot/grub/grub.cfg
+    # Confirm the snapshot submenu was generated and is wired into grub.cfg
+    if sudo test -s /boot/grub/grub-btrfs.cfg && sudo grep -q 'grub-btrfs.cfg' /boot/grub/grub.cfg; then
+      ok "Snapper configured; snapshot submenu is in the GRUB menu"
+    else
+      warn "GRUB snapshot submenu was NOT generated. Check the 'Detecting snapshots'"
+      warn "lines from: sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    fi
+    systemctl is-active --quiet grub-btrfsd.service \
+      || warn "grub-btrfsd is not running; new snapshots won't be added to GRUB automatically."
   else
-    warn "GRUB snapshot submenu was NOT generated. Check the 'Detecting snapshots'"
-    warn "lines from: sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    ok "Snapper configured (no boot-menu snapshots on systemd-boot)"
+    command -v snap-rollback >/dev/null \
+      && ok "Roll back with: snapper -c root list  then  sudo snap-rollback <N>"
   fi
-  systemctl is-active --quiet grub-btrfsd.service \
-    || warn "grub-btrfsd is not running; new snapshots won't be added to GRUB automatically."
 fi
 
 # =============================================================================
@@ -266,31 +349,22 @@ EOF
       ok "$(cat /sys/class/dmi/id/product_name): dGPU kept out of D3cold (avoids shutdown/resume hang)"
     fi
 
-    # Drop the 'kms' hook so nouveau can't load in early boot, then rebuild
-    if grep -qE '^HOOKS=.*\bkms\b' /etc/mkinitcpio.conf; then
-      sudo sed -i -E '/^HOOKS=/ s/ kms( |\))/\1/' /etc/mkinitcpio.conf
-      ok "Removed the kms hook from mkinitcpio.conf"
+    # Drop the 'kms' hook so nouveau can't load in early boot
+    if grep -qE '^HOOKS=.*\bkms\b' "$HOOKS_FILE"; then
+      sudo sed -i -E '/^HOOKS=/ s/ kms( |\))/\1/' "$HOOKS_FILE"
+      ok "Removed the kms hook from $HOOKS_FILE"
     fi
-    sudo mkinitcpio -P
-    sudo lsinitcpio /boot/initramfs-linux.img | grep 'crypto_keyfile.bin' >/dev/null \
-      || die "Keyfile missing from initramfs after rebuild. Check FILES= in mkinitcpio.conf."
-    ok "initramfs rebuilt; keyfile still embedded"
-
-    # Undo the no-driver fallback if an earlier run set it
-    if grep -q 'nouveau.runpm=0' /etc/default/grub; then
-      sudo sed -i -E 's/ ?nouveau\.runpm=0//; s/^(GRUB_CMDLINE_LINUX_DEFAULT=") /\1/' /etc/default/grub
-      sudo grub-mkconfig -o /boot/grub/grub.cfg
-    fi
+    # Undo the no-driver fallback if the installer or an earlier run set it
+    # (on sdboot this also rebuilds the UKIs)
+    kernel_opt remove nouveau.runpm=0
+    rebuild_initramfs
 
     sudo systemctl enable nvidia-suspend.service nvidia-hibernate.service \
                           nvidia-resume.service switcheroo-control.service
     ok "NVIDIA driver installed (active after reboot)"
   elif ((IS_LAPTOP)); then
     # Declined on a laptop: keep nouveau but stop it powering the dGPU off
-    if ! grep -q 'nouveau.runpm=0' /etc/default/grub; then
-      sudo sed -i -E 's/^(GRUB_CMDLINE_LINUX_DEFAULT=")/\1nouveau.runpm=0 /' /etc/default/grub
-      sudo grub-mkconfig -o /boot/grub/grub.cfg
-    fi
+    kernel_opt add nouveau.runpm=0
     warn "NVIDIA driver skipped: set nouveau.runpm=0 so shutdown can't hang."
     warn "The dGPU stays powered (more battery use); rerun step 14b to install the driver."
   fi
@@ -676,7 +750,7 @@ fi
 # =============================================================================
 # Final GRUB refresh so every snapshot taken during this run is listed
 # =============================================================================
-if [[ -f /etc/snapper/configs/root ]]; then
+if [[ $BOOT_MODE == grub && -f /etc/snapper/configs/root ]]; then
   info "Regenerating GRUB menu with all snapshots"
   sudo grub-mkconfig -o /boot/grub/grub.cfg
   if sudo test -s /boot/grub/grub-btrfs.cfg && sudo grep -q 'grub-btrfs.cfg' /boot/grub/grub.cfg; then
