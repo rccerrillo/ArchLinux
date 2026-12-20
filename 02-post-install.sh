@@ -16,6 +16,8 @@
 #   19. Vendor / AUR apps (Brave Origin, Cine, Betterbird, Claude Desktop + Claude Code)
 #  19b. Windows 11 look: Win11OS-dark theme, icons, Kvantum, optional Start menu
 #       (runs win11-theme.sh from this repo)
+#  19c. Bash setup: Oh My Bash, ble.sh, Atuin, fzf, zoxide, eza, bat
+#       (runs bash-setup.sh from this repo)
 #   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
@@ -622,6 +624,17 @@ if command -v plasma-apply-lookandfeel >/dev/null \
 fi
 
 # =============================================================================
+# 19c. Bash setup (also from the clone above)
+# =============================================================================
+if yesno "Step 19c: set up bash (Oh My Bash, ble.sh, Atuin, fzf, zoxide, eza, bat)?" y; then
+  if bash "$REPO_DIR/bash-setup.sh"; then
+    ok "Bash set up"
+  else
+    warn "Bash setup didn't finish. Retry later with: bash $REPO_DIR/bash-setup.sh"
+  fi
+fi
+
+# =============================================================================
 # 20. Firewall (UFW)
 # =============================================================================
 if yesno "Step 20: enable UFW firewall (deny incoming, allow outgoing)?" y; then
@@ -701,6 +714,9 @@ Next steps (after reboot):
   * Theme:       (step 19b) applied at your first Plasma login; the panel may
                  restart once. Log out/in again so every app picks it up.
                  Undo: plasma-apply-lookandfeel -a org.kde.breezedark.desktop
+  * Bash:        (step 19c) open a new Konsole window. Ctrl-R history search, Ctrl-T
+                 find files, Alt-C jump to a folder, Alt-S toggle sudo, z <dir>.
+                 Put your own aliases in ~/.bashrc.local.
   * Printers:    System Settings -> Printers
   * VMs:         open Virtual Machine Manager. For Windows 11, choose
                  "Customize before install", set firmware to a *secboot*

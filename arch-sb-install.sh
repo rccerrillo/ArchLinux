@@ -561,9 +561,11 @@ else
 EOF
 fi
 echo "  Rollback later with:  snapper -c root list  then  sudo snap-rollback <N>"
+echo "  Bash setup (optional: Oh My Bash, ble.sh, Atuin, fzf...), as $USERNAME after logging in:"
+echo "          git clone https://github.com/rccerrillo/ArchLinux; bash ArchLinux/bash-setup.sh"
 if [[ $INSTALL_KDE == yes ]]; then
   echo "  Windows 11 look for Plasma (optional), as $USERNAME after logging in:"
-  echo "          git clone https://github.com/rccerrillo/ArchLinux && bash ArchLinux/win11-theme.sh"
+  echo "          git clone https://github.com/rccerrillo/ArchLinux; bash ArchLinux/win11-theme.sh"
 fi
 if [[ $NOUVEAU_NORUNPM == yes ]]; then
   echo "  NVIDIA: driver skipped, so nouveau.runpm=0 is set (dGPU stays powered to"

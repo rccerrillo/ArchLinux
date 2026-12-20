@@ -430,6 +430,17 @@ bash ~/ArchLinux/win11-theme.sh
 
 Log out and back in afterwards so every app picks it up. To undo it, run `plasma-apply-lookandfeel -a org.kde.breezedark.desktop` and log out and back in. To change the Start menu back, right-click it and choose **Show Alternatives**.
 
+## 17. Optional: bash setup
+
+`bash-setup.sh` installs Oh My Bash, ble.sh (syntax highlighting and autosuggestions), Atuin, fzf, bash-completion, zoxide, eza, bat and the Meslo Nerd Font, and writes a matching `~/.bashrc`. Run it as your **normal user**. `02-post-install.sh` offers it as step 19c.
+
+```bash
+bash ~/ArchLinux/bash-setup.sh
+```
+
+- Your old `~/.bashrc` is saved as `~/.bashrc.bak-<date>`. Put your own aliases in `~/.bashrc.local`; re-runs never touch it.
+- Keys: **Ctrl-R** Atuin history, **Ctrl-T** find files, **Alt-C** jump to a folder, **Alt-S** add or remove `sudo`.
+
 ## Troubleshooting notes
 
 Problems hit during this install and their fixes.
