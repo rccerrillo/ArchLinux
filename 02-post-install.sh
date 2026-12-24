@@ -18,6 +18,9 @@
 #       (runs win11-theme.sh from this repo)
 #  19c. Bash setup: Oh My Bash, ble.sh, Atuin, fzf, zoxide, eza, bat
 #       (runs bash-setup.sh from this repo)
+#  19d. Hibernation: RAM-sized swapfile next to zram + resume setup
+#       (runs hibernate-setup.sh from this repo; arch-sb-install.sh already
+#       made the swapfile, so there it only checks the size and resume offset)
 #   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
@@ -711,6 +714,20 @@ if yesno "Step 19c: set up bash (Oh My Bash, ble.sh, Atuin, fzf, zoxide, eza, ba
 fi
 
 # =============================================================================
+# 19d. Hibernation (also from the clone above)
+# =============================================================================
+# zram can't hold a hibernation image, so Plasma won't offer Hibernate until a
+# disk swapfile exists. hibernate-setup.sh adds one sized to RAM (which also
+# covers a running VM's memory) plus resume= and the initramfs resume hook.
+if yesno "Step 19d: set up hibernation (RAM-sized swapfile + resume)?" "$( ((IS_LAPTOP)) && echo y || echo n)"; then
+  if bash "$REPO_DIR/hibernate-setup.sh"; then
+    ok "Hibernation step done"
+  else
+    warn "Hibernation setup didn't finish. Retry later with: bash $REPO_DIR/hibernate-setup.sh"
+  fi
+fi
+
+# =============================================================================
 # 20. Firewall (UFW)
 # =============================================================================
 if yesno "Step 20: enable UFW firewall (deny incoming, allow outgoing)?" y; then
@@ -793,6 +810,8 @@ Next steps (after reboot):
   * Bash:        (step 19c) open a new Konsole window. Ctrl-R history search, Ctrl-T
                  find files, Alt-C jump to a folder, Alt-S toggle sudo, z <dir>.
                  Put your own aliases in ~/.bashrc.local.
+  * Hibernate:   (step 19d) after the reboot, test with: systemctl hibernate
+                 (Plasma's power menu shows Hibernate once it's available)
   * Printers:    System Settings -> Printers
   * VMs:         open Virtual Machine Manager. For Windows 11, choose
                  "Customize before install", set firmware to a *secboot*
