@@ -350,6 +350,18 @@ if [[ $SOF_FIX == y ]]; then
   ok "SOF audio driver forced"
 fi
 
+# ---------- Dell Precision 5540: SD card reader blocks sleep ----------
+# With the lid shut, this laptop's Realtek SD reader (mmc0) keeps raising wake
+# events, so every suspend aborts ("PM: active wakeup source: mmc0") and the
+# desktop retries every ~13 s, running hot. Keep the reader's driver off.
+# The SD slot stops working; to use it until the next reboot:
+#   sudo modprobe rtsx_pci_sdmmc
+if grep -qi 'Precision 5540' <<<"$PRODUCT"; then
+  mkdir -p "$MNT/etc/modprobe.d"
+  echo 'blacklist rtsx_pci_sdmmc' > "$MNT/etc/modprobe.d/no-sdcard-reader.conf"
+  ok "$PRODUCT: SD card reader disabled (it blocks sleep with the lid closed)"
+fi
+
 # ---------- NVIDIA (driver itself comes from 02 step 14b) --------------------
 NOUVEAU_NORUNPM=n
 if [[ $GPU == nvidia ]]; then

@@ -305,6 +305,22 @@ if yesno "Step 14: set up Snapper and bootable snapshots?" y; then
 fi
 
 # =============================================================================
+# Dell Precision 5540: stop the SD card reader from blocking sleep
+# =============================================================================
+# With the lid shut, this laptop's Realtek SD reader (mmc0) keeps raising wake
+# events, so every suspend aborts ("PM: active wakeup source: mmc0") and the
+# desktop retries every ~13 s, running hot. Keep the reader's driver off.
+# The SD slot stops working; to use it until the next reboot:
+#   sudo modprobe rtsx_pci_sdmmc
+if grep -qi 'Precision 5540' /sys/class/dmi/id/product_name 2>/dev/null \
+   && [[ ! -f /etc/modprobe.d/no-sdcard-reader.conf ]]; then
+  info "Precision 5540: disabling the SD card reader (it blocks sleep with the lid closed)"
+  echo 'blacklist rtsx_pci_sdmmc' | sudo tee /etc/modprobe.d/no-sdcard-reader.conf >/dev/null
+  rebuild_initramfs
+  ok "SD reader off after reboot (undo: delete /etc/modprobe.d/no-sdcard-reader.conf, rebuild the initramfs)"
+fi
+
+# =============================================================================
 # 14b. NVIDIA driver (laptops and desktops with an NVIDIA GPU)
 # =============================================================================
 # Without it, nouveau drives the card. On laptops nouveau can't reliably wake a
