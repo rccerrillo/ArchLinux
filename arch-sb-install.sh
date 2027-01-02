@@ -587,6 +587,10 @@ if [[ -f $SCRIPT_DIR/02-post-install.sh ]]; then
   install -Dm755 "$SCRIPT_DIR/02-post-install.sh" "$MNT/home/$USERNAME/02-post-install.sh"
   arch-chroot "$MNT" chown "$USERNAME:$USERNAME" "/home/$USERNAME/02-post-install.sh"
   ok "Copied 02-post-install.sh to /home/$USERNAME"
+  if [[ -f $SCRIPT_DIR/wifi-sleep-fix.sh ]]; then   # optional step in the post-install
+    install -m 0755 "$SCRIPT_DIR/wifi-sleep-fix.sh" "$MNT/home/$USERNAME/wifi-sleep-fix.sh"
+    arch-chroot "$MNT" chown "$USERNAME:$USERNAME" "/home/$USERNAME/wifi-sleep-fix.sh"
+  fi
 else
   warn "02-post-install.sh not found next to this script; clone the repo after first boot."
 fi

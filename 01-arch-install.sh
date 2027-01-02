@@ -304,6 +304,10 @@ if [[ -f $SCRIPT_DIR/02-post-install.sh ]]; then
   install -Dm755 "$SCRIPT_DIR/02-post-install.sh" "/mnt/home/$USERNAME/02-post-install.sh"
   arch-chroot /mnt chown "$USERNAME:$USERNAME" "/home/$USERNAME/02-post-install.sh"
   ok "Copied 02-post-install.sh to /home/$USERNAME"
+  if [[ -f $SCRIPT_DIR/wifi-sleep-fix.sh ]]; then   # optional step in the post-install
+    install -m 0755 "$SCRIPT_DIR/wifi-sleep-fix.sh" "/mnt/home/$USERNAME/wifi-sleep-fix.sh"
+    arch-chroot /mnt chown "$USERNAME:$USERNAME" "/home/$USERNAME/wifi-sleep-fix.sh"
+  fi
 fi
 
 # =============================================================================

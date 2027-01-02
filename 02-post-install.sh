@@ -22,6 +22,7 @@
 #  19d. Hibernation: RAM-sized swapfile next to zram + resume setup
 #       (runs hibernate-setup.sh from this repo; arch-sb-install.sh already
 #       made the swapfile, so there it only checks the size and resume offset)
+#  19e. Wi-Fi sleep workaround, any card (laptops; wifi-sleep-fix.sh)
 #   20. Firewall (UFW: deny incoming, allow outgoing + KDE Connect, KRdp, libvirt)
 # Mirrors are ranked with reflector before the first system update.
 # Each step can be skipped, and steps already done are detected and skipped.
@@ -767,6 +768,24 @@ if yesno "Step 19d: set up hibernation (RAM-sized swapfile + resume)?" "$( ((IS_
     ok "Hibernation step done"
   else
     warn "Hibernation setup didn't finish. Retry later with: bash $REPO_DIR/hibernate-setup.sh"
+  fi
+fi
+
+# =============================================================================
+# 19e. Wi-Fi sleep workaround (optional, laptops only)
+# =============================================================================
+# Some cards come back dead after suspend or hibernate. wifi-sleep-fix.sh finds
+# the Wi-Fi driver, then asks; the default is No unless this model is known to
+# be affected. Turn it on or off any time: bash wifi-sleep-fix.sh on|off
+if compgen -G '/sys/class/power_supply/BAT*' >/dev/null; then
+  WIFI_FIX="$(dirname "$(readlink -f "$0")")/wifi-sleep-fix.sh"
+  if [[ ! -f $WIFI_FIX ]]; then
+    WIFI_FIX="$HOME/wifi-sleep-fix.sh"
+    curl -fsSL --retry 3 -o "$WIFI_FIX" \
+      https://raw.githubusercontent.com/rccerrillo/ArchLinux/main/wifi-sleep-fix.sh || rm -f "$WIFI_FIX"
+  fi
+  if [[ ! -f $WIFI_FIX ]] || ! bash "$WIFI_FIX"; then
+    warn "Wi-Fi sleep step didn't finish. Retry later with wifi-sleep-fix.sh from the ArchLinux repo."
   fi
 fi
 
