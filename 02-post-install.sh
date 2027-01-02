@@ -9,6 +9,7 @@
 #   14. Snapper, snap-pac, btrfs-assistant, bootable snapshots
 #  14b. NVIDIA driver (nvidia-open, PRIME offload, dGPU powers off when idle);
 #       on a laptop where it's declined, nouveau.runpm=0 avoids a shutdown hang
+#  14c. AMD graphics: Vulkan, VA-API check tool, microcode (only on AMD)
 #   15. paru (AUR helper)
 #   16. Apps, tools, printing, VPNs + their services
 #   17. Virtualization (QEMU/KVM/libvirt, TPM, SMB)
@@ -389,6 +390,32 @@ EOF
     warn "NVIDIA driver skipped: set nouveau.runpm=0 so shutdown can't hang."
     warn "The dGPU stays powered (more battery use); rerun step 14b to install the driver."
   fi
+fi
+
+# =============================================================================
+# 14c. AMD graphics + microcode
+# =============================================================================
+# amdgpu is in the kernel, its firmware is in linux-firmware, and Mesa already
+# includes OpenGL and VA-API video decoding. That leaves the Vulkan driver.
+AMD_GPU=$(lspci -d 1002::03xx 2>/dev/null || true)
+AMD_CPU=0
+grep -q AuthenticAMD /proc/cpuinfo && AMD_CPU=1
+if [[ -n $AMD_GPU ]]; then
+  echo; info "AMD GPU detected:"; echo "$AMD_GPU"
+fi
+if { [[ -n $AMD_GPU ]] || ((AMD_CPU)); } \
+   && yesno "Step 14c: set up AMD graphics (Vulkan, VA-API tools, microcode)?" y; then
+  AMD_PKGS=(mesa vulkan-radeon libva-utils vulkan-tools)
+  NEW_UCODE=0
+  if ((AMD_CPU)) && ! pacman -Q amd-ucode &>/dev/null; then   # e.g. disk moved from an Intel PC
+    AMD_PKGS+=(amd-ucode); NEW_UCODE=1
+  fi
+  sudo pacman -S --needed --noconfirm "${AMD_PKGS[@]}"
+  if ((NEW_UCODE)); then
+    rebuild_initramfs
+    if [[ $BOOT_MODE == grub ]]; then sudo grub-mkconfig -o /boot/grub/grub.cfg; fi
+  fi
+  ok "AMD graphics ready (check after reboot: vainfo ; vulkaninfo --summary)"
 fi
 
 # =============================================================================
@@ -814,7 +841,7 @@ Next steps (after reboot):
                  logged-in Plasma session, so someone has to be logged in.
   * KDE Connect: pair your phone from System Settings -> KDE Connect
                  (UFW already allows 1714-1764 TCP/UDP).
-  * NVIDIA:      (step 14b) apps run on the Intel iGPU by default; use
+  * NVIDIA:      (step 14b) apps run on the integrated GPU by default; use
                  prime-run <app> or right-click -> "Run using Dedicated Graphics
                  Card". Check: nvidia-smi ; cat /sys/bus/pci/devices/0000:01:00.0/power/runtime_status
   * Claude:      launch "Claude" from the menu and sign in (kept in KDE Wallet).
@@ -832,6 +859,8 @@ Next steps (after reboot):
   * VMs:         open Virtual Machine Manager. For Windows 11, choose
                  "Customize before install", set firmware to a *secboot*
                  OVMF image, and add a TPM (emulated, CRB, v2.0).
+                 On an AMD host, don't reuse a VM's XML from an Intel PC as is:
+                 drop any evmcs line and use CPU mode host-passthrough.
   * Samba:       no SMB server is configured. Create /etc/samba/smb.conf
                  before enabling smb.service if you want to share folders.
 

@@ -19,7 +19,8 @@
 #    * snapper + snap-pac (pre/post pacman snapshots + timeline), no GRUB needed
 #    * zram for everyday swap + btrfs swapfile for hibernation
 #    * IOMMU on (ready for 02's virtualization step)
-#    * Graphics prompt: intel (Intel/AMD only) or nvidia (Intel + NVIDIA hybrid).
+#    * Intel or AMD: microcode and IOMMU options follow the CPU
+#    * Graphics prompt: intel, amd, or nvidia (Intel/AMD + NVIDIA hybrid).
 #      nvidia: the driver is left to 02 (step 14b); until then nouveau.runpm=0
 #      keeps a laptop's shutdown from hanging, and 02 removes it with the driver
 #
@@ -146,10 +147,12 @@ TPM_PIN=n
 yesno "Require a PIN with the TPM unlock (no = fully automatic unlock)?" "$(yn_default "${TPM_PIN_DEFAULT:-no}")" && TPM_PIN=y
 
 echo
-warn "SOF audio fix (dsp_driver=3) is for Intel Core Ultra / SoundWire laptops"
-warn "where only HDMI audio appears. Do NOT enable it on older Intel or AMD machines."
 SOF_FIX=n
-yesno "Apply SOF audio fix?" n && SOF_FIX=y
+if [[ $UCODE == intel-ucode ]]; then   # Intel-only fix, so AMD isn't asked
+  warn "SOF audio fix (dsp_driver=3) is for Intel Core Ultra / SoundWire laptops"
+  warn "where only HDMI audio appears. Do NOT enable it on older Intel machines."
+  yesno "Apply SOF audio fix?" n && SOF_FIX=y
+fi
 
 # ---------- hardware facts (no questions) ------------------------------------
 NV_GPU=$(lspci -d 10de::03xx 2>/dev/null || true)
@@ -159,34 +162,37 @@ compgen -G '/sys/class/power_supply/BAT*' >/dev/null && IS_LAPTOP=y
 PRODUCT=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)
 
 # ---------- graphics ---------------------------------------------------------
+if [[ $UCODE == amd-ucode ]]; then IGPU=amd; CPU_NAME=AMD; else IGPU=intel; CPU_NAME=Intel; fi
 echo
 if [[ -n $NV_GPU ]]; then
   info "NVIDIA GPU detected:"; echo "$NV_GPU"
   GPU_DEFAULT=nvidia
-  [[ $IS_LAPTOP == n ]] && warn "Desktop: pick 'intel' if this card will be passed through to a VM."
+  [[ $IS_LAPTOP == n ]] && warn "Desktop: pick '$IGPU' if this card will be passed through to a VM."
 else
   info "No NVIDIA GPU detected."
-  GPU_DEFAULT=intel
+  GPU_DEFAULT=$IGPU
 fi
-echo "  intel  = Intel/AMD graphics only (no NVIDIA setup)"
-echo "  nvidia = Intel + NVIDIA hybrid (boot-safe kernel entries now,"
+echo "  intel  = Intel graphics only"
+echo "  amd    = AMD Radeon graphics only (Vulkan + VA-API from 02 step 14c)"
+echo "  nvidia = $CPU_NAME + NVIDIA hybrid (boot-safe kernel entries now,"
 echo "           driver from 02-post-install.sh step 14b)"
-GPU=$(ask "Graphics (intel/nvidia)" "${GPU:-$GPU_DEFAULT}")
+GPU=$(ask "Graphics (intel/amd/nvidia)" "${GPU:-$GPU_DEFAULT}")
 GPU=${GPU,,}
-[[ $GPU == intel || $GPU == nvidia ]] || die "Use intel or nvidia."
+[[ $GPU == intel || $GPU == amd || $GPU == nvidia ]] || die "Use intel, amd or nvidia."
 if [[ $GPU == nvidia && -z $NV_GPU ]]; then
   warn "No NVIDIA card is visible; the NVIDIA entries will be skipped."
-  GPU=intel
+  GPU=$IGPU
 fi
-if [[ $GPU == intel && -n $NV_GPU && $IS_LAPTOP == y ]]; then
-  warn "Intel-only on an NVIDIA laptop: nouveau may hang shutdown until the dGPU is handled."
+if [[ $GPU != nvidia && -n $NV_GPU && $IS_LAPTOP == y ]]; then
+  warn "'$GPU' on an NVIDIA laptop: nouveau may hang shutdown until the dGPU is handled."
 fi
 
 case $GPU in
   nvidia)
-    NV_SUMMARY="Intel + NVIDIA (driver via 02 step 14b)"
+    NV_SUMMARY="$CPU_NAME + NVIDIA (driver via 02 step 14b)"
     [[ $IS_LAPTOP == y ]] && NV_SUMMARY+=", nouveau.runpm=0 until then" ;;
-  *) NV_SUMMARY="Intel/AMD only" ;;
+  amd) NV_SUMMARY="AMD only" ;;
+  *)   NV_SUMMARY="Intel only" ;;
 esac
 
 # ---------- LUKS passphrase (read once) --------------------------------------

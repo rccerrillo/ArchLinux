@@ -104,10 +104,12 @@ UCODE=$(ask "CPU microcode package" "$UCODE_DEFAULT")
 [[ $UCODE == intel-ucode || $UCODE == amd-ucode ]] || die "Use intel-ucode or amd-ucode."
 
 echo
-warn "SOF audio fix (dsp_driver=3) is for Intel Core Ultra / SoundWire laptops"
-warn "where only HDMI audio appears. Do NOT enable it on older Intel or AMD machines."
 SOF_FIX=n
-yesno "Apply SOF audio fix?" n && SOF_FIX=y
+if [[ $UCODE == intel-ucode ]]; then   # Intel-only fix, so AMD isn't asked
+  warn "SOF audio fix (dsp_driver=3) is for Intel Core Ultra / SoundWire laptops"
+  warn "where only HDMI audio appears. Do NOT enable it on older Intel machines."
+  yesno "Apply SOF audio fix?" n && SOF_FIX=y
+fi
 
 # ---------- LUKS passphrase (read once, used for format/open/addkey) ---------
 echo
